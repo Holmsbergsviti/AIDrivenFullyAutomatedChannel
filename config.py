@@ -31,6 +31,15 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 # llama-3.3-70b-versatile was retired by Groq on 2026-08-16
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
+# Headlines that ground each post in something real (comma-separated RSS/Atom URLs)
+NEWS_FEEDS = [u.strip() for u in (os.getenv("NEWS_FEEDS") or ",".join([
+    "https://hnrss.org/frontpage",
+    "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en",
+    "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en",
+    "https://www.theverge.com/rss/index.xml",
+    "https://www.reddit.com/r/Futurology/top/.rss?t=day",
+])).split(",") if u.strip()]
+
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMAGES_DIR = os.path.join(BASE_DIR, "generated_images")
