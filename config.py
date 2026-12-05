@@ -37,7 +37,6 @@ NEWS_FEEDS = [u.strip() for u in (os.getenv("NEWS_FEEDS") or ",".join([
     "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en",
     "https://www.theverge.com/rss/index.xml",
-    "https://www.reddit.com/r/Futurology/top/.rss?t=day",
 ])).split(",") if u.strip()]
 
 # Paths
