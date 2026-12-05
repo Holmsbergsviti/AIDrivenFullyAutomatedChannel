@@ -44,31 +44,34 @@ logger = logging.getLogger(__name__)
 
 # Import scheduler
 from scheduler import get_scheduler
-from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, OPENAI_API_KEY, USE_UNSPLASH, USE_DALLE
+from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, OPENAI_API_KEY, USE_UNSPLASH, USE_DALLE, USE_GROQ, GROQ_API_KEY
 
 logger.info(f"Configuration: USE_UNSPLASH={USE_UNSPLASH}, USE_DALLE={USE_DALLE}")
 
 
 def validate_configuration():
-    """Validate that all required configuration is set"""
+    """Validate that all required configuration is set.
+
+    Only the Telegram settings are required. A missing LLM key is a warning:
+    the bot falls back to curated posts, so it must not stop the process.
+    """
     errors = []
-    
+
     if not TELEGRAM_BOT_TOKEN:
         errors.append("❌ TELEGRAM_BOT_TOKEN is not set")
     if not TELEGRAM_CHANNEL_ID:
         errors.append("❌ TELEGRAM_CHANNEL_ID is not set")
-    if not OPENAI_API_KEY:
-        errors.append("⚠️  OPENAI_API_KEY is not set (some features may not work)")
-    
+
+    if not ((USE_GROQ and GROQ_API_KEY) or OPENAI_API_KEY):
+        logger.warning("⚠️  No LLM key set (GROQ_API_KEY with USE_GROQ=true, or OPENAI_API_KEY); posting curated fallback posts")
+
     if errors:
         logger.error("Configuration validation failed:")
         for error in errors:
             logger.error(error)
-        
-        if len(errors) > 1 or "not set" in str(errors[0]):
-            logger.error("\nPlease set up your .env file with required values")
-            return False
-    
+        logger.error("\nPlease set up your .env file with required values")
+        return False
+
     logger.info("✅ Configuration validated successfully")
     return True
 
@@ -86,9 +89,7 @@ async def main():
     # Initialize scheduler
     scheduler = get_scheduler()
     
-    # Start the web server in a separate thread
-    Thread(target=run_web, daemon=True).start()
-    # Start scheduler
+    # Start scheduler (the health endpoint is already running, started at import)
     try:
         await scheduler.run_scheduler()
     except KeyboardInterrupt:
