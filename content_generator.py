@@ -106,7 +106,13 @@ class ContentGenerator:
                 "shift the story reveals: what people are starting to do, "
                 "expect or accept differently. That is the point of the post, "
                 "not the news. Don't sound like a news summary or an analyst; "
-                "no labels like \"Shift:\" or \"Signal:\"."
+                "no labels like \"Shift:\" or \"Signal:\".\n"
+                "Develop ONE idea that builds line by line, like a short "
+                "thought, not a list of trends. Never state predictions or "
+                "trends as facts (\"investors ask...\", \"a market emerges\"); "
+                "if you speculate, make it a question or an \"if\". Prefer an "
+                "everyday, relatable image over industry jargon. Don't name "
+                "private or little-known people; say \"a founder\", \"one city\"."
             )
         else:
             parts.append(
