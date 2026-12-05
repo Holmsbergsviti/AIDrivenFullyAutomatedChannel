@@ -16,7 +16,7 @@ import random
 from config import (
     OPENAI_API_KEY, GROQ_API_KEY, CHANNEL_TOPIC, 
     USE_DALLE, USE_UNSPLASH, UNSPLASH_ACCESS_KEY,
-    USE_GROQ, IMAGES_DIR
+    USE_GROQ, GROQ_MODEL, IMAGES_DIR
 )
 
 logger = logging.getLogger(__name__)
@@ -128,20 +128,26 @@ For {time_of_day}.
 Start with a minimal, fitting emoji then the content."""
             
             response = client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=GROQ_MODEL,
                 messages=[
                     {"role": "system", "content": "You are a keen observer of emerging patterns and quiet changes in the world. You write sharp, layered posts that make people think differently about what's already happening."},
                     {"role": "user", "content": prompt}
                 ],
-                max_tokens=300,
+                # gpt-oss models reason before answering; keep reasoning short
+                # and leave room for it so the post itself isn't cut off.
+                max_completion_tokens=1024,
+                reasoning_effort="low",
+                include_reasoning=False,
                 temperature=0.9
             )
             
-            post_text = response.choices[0].message.content.strip()
+            post_text = (response.choices[0].message.content or "").strip()
+            if not post_text:
+                raise ValueError(f"empty response from {GROQ_MODEL}")
             return post_text
             
         except Exception as e:
-            logger.error(f"Groq error: {e}")
+            logger.error(f"Groq error ({GROQ_MODEL}): {e} - posting a fallback post instead")
             return self._generate_fallback_post(time_of_day)
     
     def _generate_fallback_post(self, time_of_day: str) -> str:
