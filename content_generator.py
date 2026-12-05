@@ -7,149 +7,227 @@ import os
 import requests
 import json
 from datetime import datetime
-from typing import Tuple, Optional
+from typing import List, Tuple, Optional
 from PIL import Image, ImageDraw, ImageFont
 from io import BytesIO
 import logging
 import random
+import re
 
 from config import (
     OPENAI_API_KEY, GROQ_API_KEY, CHANNEL_TOPIC, 
     USE_DALLE, USE_UNSPLASH, UNSPLASH_ACCESS_KEY,
-    USE_GROQ, GROQ_MODEL, IMAGES_DIR
+    USE_GROQ, GROQ_MODEL, IMAGES_DIR, LOGS_DIR
 )
+from news_feed import fetch_headlines
 
 logger = logging.getLogger(__name__)
+
+THEMES = [
+    "AI in everyday work",
+    "money, prices and how people pay",
+    "attention, habits and behaviour",
+    "internet culture and online communities",
+    "everyday life: home, cities, shopping, food",
+    "trust, privacy and who controls information",
+    "work, careers and skills",
+    "relationships and loneliness in a connected world",
+]
+RECENT_POSTS_FILE = os.path.join(LOGS_DIR, "recent_posts.json")
+RECENT_POSTS_KEEP = 8
 
 class ContentGenerator:
     """Generate AI-driven posts and images"""
     
     def __init__(self):
         self.topic = CHANNEL_TOPIC
-        self.morning_posts_used = set()
-        self.evening_posts_used = set()
+        self.last_image_query: Optional[str] = None
         
     def generate_post_text(self, time_of_day: str = "morning") -> str:
         """
         Generate engaging post text using AI
-        
+
         Args:
             time_of_day: "morning" or "evening"
-            
+
         Returns:
             Generated post text
         """
+        self.last_image_query = None
         if USE_GROQ and GROQ_API_KEY:
-            return self._generate_with_groq(time_of_day)
+            provider = "groq"
         elif OPENAI_API_KEY:
-            return self._generate_with_openai(time_of_day)
+            provider = "openai"
         else:
             return self._generate_fallback_post(time_of_day)
-    
-    def _generate_with_openai(self, time_of_day: str) -> str:
-        """Generate using OpenAI API"""
+
         try:
-            from openai import OpenAI
-            client = OpenAI(api_key=OPENAI_API_KEY)
-            
-            prompt = f"""You are writing for "Signals of the Future" - a Telegram channel about quiet, emerging changes in technology, society, behavior, money, and internet culture.
-
-Your style:
-- Observational, not preachy
-- Layered and philosophically curious
-- Notice patterns others miss
-- Short, sharp insights that build
-- Use metaphors (wars as narratives, silence as strategy, etc)
-- Question assumptions about the future
-- Mix concrete examples with abstract thinking
-- Ends with a thought about what's changing, not a call to action
-- 150-250 words, well-structured with short paragraphs/lines
-- Use minimal, lively emojis at the start (1-2): 📡 🔇 🔮 ∞ ⚖️ 🪫 etc - not cringe, minimalist
-
-Recent examples of your tone:
-"Modern wars aren't fought just on the ground anymore. They're fought in feeds, systems, and supply chains. Drones decide before soldiers arrive. Narratives spread faster than troops."
-
-"Silence is becoming a strategy. Governments pause instead of announce. Companies delay instead of deny."
-
-"Ownership is becoming abstract. You don't own software — you subscribe. Access replaces possession."
-
-Generate a post about a signal or change in: {self.topic}
-Make it feel like you noticed something important that nobody talks about yet.
-For {time_of_day}.
-Start with a minimal, fitting emoji then the content."""
-            
-            response = client.chat.completions.create(
-                model="gpt-3.5-turbo",
-                messages=[
-                    {"role": "system", "content": "You are a keen observer of emerging patterns and quiet changes in the world. You write sharp, layered posts that make people think differently about what's already happening."},
-                    {"role": "user", "content": prompt}
-                ],
-                max_tokens=300,
-                temperature=0.9
-            )
-            
-            post_text = response.choices[0].message.content.strip()
-            return post_text
-            
+            system, user = self._build_prompt(time_of_day)
+            raw = self._complete(provider, system, user)
+            post, image_query = self._parse_reply(raw)
+            if not post:
+                raise ValueError("empty post")
+            post = self._tidy(post)
+            self._remember(post)
+            self.last_image_query = image_query
+            return post
         except Exception as e:
-            logger.error(f"OpenAI error: {e}")
+            model = GROQ_MODEL if provider == "groq" else "gpt-4o-mini"
+            logger.error(f"{provider} error ({model}): {e} - posting a fallback post instead")
             return self._generate_fallback_post(time_of_day)
-    
-    def _generate_with_groq(self, time_of_day: str) -> str:
-        """Generate using Groq API (free tier available)"""
-        try:
+
+    # ---- prompt -------------------------------------------------------
+
+    def _build_prompt(self, time_of_day: str) -> Tuple[str, str]:
+        theme = random.choice(THEMES)
+        headlines = fetch_headlines(10)
+        recent = self._load_recent()
+
+        system = (
+            "You write \"Signals of the Future\", a Telegram channel that notices "
+            "quiet changes already happening in AI, money, behaviour, internet "
+            "culture and everyday life, before most people name them. "
+            "Your voice: calm, observational, precise, a little dry. Never preachy, "
+            "never hype, no buzzwords, no hashtags, no calls to action."
+        )
+
+        parts = []
+        if headlines:
+            parts.append(
+                "Today's headlines (raw material, not the topic list):\n"
+                + "\n".join(f"- {h}" for h in headlines)
+                + "\n\nPick the ONE headline that hides the most interesting "
+                "quiet shift, ideally one touching this theme: " + theme + ". "
+                "Write about the shift behind it, not the news itself. Mention "
+                "the concrete fact in one line so the post is anchored in "
+                "something real. Do not invent facts, numbers or names."
+            )
+        else:
+            parts.append(
+                f"Theme for this post: {theme}. Pick one specific, concrete, "
+                "real everyday example and write about the shift behind it. "
+                "Do not invent statistics, laws or named events."
+            )
+
+        parts.append(
+            "Format, strictly:\n"
+            "- Line 1: one fitting emoji, a space, then a short hook (max 8 words).\n"
+            "- Then 5 to 8 short lines, one thought per line, max 12 words each. "
+            "Use a blank line to separate 2 or 3 small groups.\n"
+            "- Last line: a quiet closing observation or question.\n"
+            "- 50 to 80 words total. Plain text, no markdown, no quotes.\n"
+            f"- It is the {time_of_day} post; don't mention the time of day."
+        )
+
+        parts.append(
+            "Tone examples from the channel:\n"
+            "\"📡 Silence is becoming a strategy.\n"
+            "Governments pause instead of announce.\n"
+            "Companies delay instead of deny.\"\n"
+            "\"🔮 Ownership is becoming abstract.\n"
+            "You don't own software. You subscribe.\n"
+            "Access replaces possession.\""
+        )
+
+        if recent:
+            parts.append(
+                "Recent posts. Do not reuse their topics, hooks, openers or "
+                "closing phrases:\n" + "\n".join(f"- {r}" for r in recent)
+            )
+        parts.append(
+            "Avoid these overused moves: starting with \"Morning\", \"Evening\" "
+            "or \"Cities\"; ending with \"What's changing is...\"; the words "
+            "\"quietly\", \"whisper\", \"texture\"."
+        )
+
+        parts.append(
+            'Reply with JSON only: {"post": "<the post, with \\n line breaks>", '
+            '"image_query": "<2-3 plain English words for a stock photo that '
+            'fits the post, e.g. \'empty office\' or \'cash register\'>"}'
+        )
+        return system, "\n\n".join(parts)
+
+    def _complete(self, provider: str, system: str, user: str) -> str:
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        if provider == "groq":
             from groq import Groq
             client = Groq(api_key=GROQ_API_KEY)
-            
-            prompt = f"""You are writing for "Signals of the Future" - a Telegram channel about quiet, emerging changes in technology, society, behavior, money, and internet culture.
-
-Your style:
-- Observational, not preachy
-- Layered and philosophically curious
-- Notice patterns others miss
-- Short, sharp insights that build
-- Use metaphors (wars as narratives, silence as strategy, etc)
-- Question assumptions about the future
-- Mix concrete examples with abstract thinking
-- Ends with a thought about what's changing, not a call to action
-- 100 words, well-structured with short paragraphs/lines
-- Use minimal, lively emojis at the start (2-3): 📡 🔇 🔮 ∞ ⚖️ 🪫 etc - not cringe, minimalist
-
-Recent examples of your tone:
-"Modern wars aren't fought just on the ground anymore. They're fought in feeds, systems, and supply chains. Drones decide before soldiers arrive. Narratives spread faster than troops."
-
-"Silence is becoming a strategy. Governments pause instead of announce. Companies delay instead of deny."
-
-"Ownership is becoming abstract. You don't own software — you subscribe. Access replaces possession."
-
-Generate a post about a signal or change in: {self.topic}
-Make it feel like you noticed something important that nobody talks about yet.
-For {time_of_day}.
-Start with a minimal, fitting emoji then the content."""
-            
-            response = client.chat.completions.create(
+            kwargs = dict(
                 model=GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": "You are a keen observer of emerging patterns and quiet changes in the world. You write sharp, layered posts that make people think differently about what's already happening."},
-                    {"role": "user", "content": prompt}
-                ],
-                # gpt-oss models reason before answering; keep reasoning short
-                # and leave room for it so the post itself isn't cut off.
-                max_completion_tokens=1024,
-                reasoning_effort="low",
+                messages=messages,
+                # gpt-oss models reason before answering; leave room for it
+                max_completion_tokens=2048,
+                reasoning_effort="medium",
                 include_reasoning=False,
-                temperature=0.9
+                temperature=0.9,
             )
-            
-            post_text = (response.choices[0].message.content or "").strip()
-            if not post_text:
-                raise ValueError(f"empty response from {GROQ_MODEL}")
-            return post_text
-            
+            try:
+                response = client.chat.completions.create(
+                    response_format={"type": "json_object"}, **kwargs
+                )
+            except Exception as e:
+                # Some models reject JSON mode; the reply parser copes with plain text
+                logger.warning(f"JSON mode failed ({e}); retrying without it")
+                response = client.chat.completions.create(**kwargs)
+        else:
+            from openai import OpenAI
+            client = OpenAI(api_key=OPENAI_API_KEY)
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=messages,
+                max_tokens=500,
+                response_format={"type": "json_object"},
+                temperature=0.9,
+            )
+        return (response.choices[0].message.content or "").strip()
+
+    @staticmethod
+    def _parse_reply(raw: str) -> Tuple[str, Optional[str]]:
+        """Read {"post", "image_query"}; accept plain text as a fallback."""
+        try:
+            match = re.search(r"\{.*\}", raw, re.S)
+            data = json.loads(match.group(0) if match else raw)
+            post = str(data.get("post", "")).strip()
+            query = str(data.get("image_query", "")).strip() or None
+            return post, query
+        except Exception:
+            return raw.strip(), None
+
+    @staticmethod
+    def _tidy(post: str) -> str:
+        """Break any long paragraph into one sentence per line."""
+        post = post.replace("\\n", "\n").strip().strip('"')
+        out = []
+        for line in post.split("\n"):
+            line = line.strip()
+            if len(line) > 110:
+                out.extend(s.strip() for s in re.split(r"(?<=[.!?])\s+", line) if s.strip())
+            else:
+                out.append(line)
+        text = "\n".join(out)
+        return re.sub(r"\n{3,}", "\n\n", text)
+
+    # ---- memory of recent posts ---------------------------------------
+
+    def _load_recent(self) -> List[str]:
+        try:
+            with open(RECENT_POSTS_FILE) as f:
+                return json.load(f)[-RECENT_POSTS_KEEP:]
+        except Exception:
+            return []
+
+    def _remember(self, post: str) -> None:
+        first_lines = " / ".join(l for l in post.split("\n") if l.strip())[:160]
+        recent = (self._load_recent() + [first_lines])[-RECENT_POSTS_KEEP:]
+        try:
+            with open(RECENT_POSTS_FILE, "w") as f:
+                json.dump(recent, f, ensure_ascii=False)
         except Exception as e:
-            logger.error(f"Groq error ({GROQ_MODEL}): {e} - posting a fallback post instead")
-            return self._generate_fallback_post(time_of_day)
-    
+            logger.warning(f"Could not save recent posts: {e}")
+
     def _generate_fallback_post(self, time_of_day: str) -> str:
         """Fallback posts if APIs fail - matches channel style"""
         fallback_posts = {
@@ -223,7 +301,7 @@ Start with a minimal, fitting emoji then the content."""
     def _fetch_from_unsplash(self, post_text: str) -> Optional[str]:
         """Fetch free images from Unsplash API"""
         try:
-            keywords = self.topic.replace(" ", "+")
+            keywords = self.last_image_query or "abstract technology"
             
             url = "https://api.unsplash.com/photos/random"
             params = {
