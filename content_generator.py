@@ -96,11 +96,17 @@ class ContentGenerator:
             parts.append(
                 "Today's headlines (raw material, not the topic list):\n"
                 + "\n".join(f"- {h}" for h in headlines)
-                + "\n\nPick the ONE headline that hides the most interesting "
-                "quiet shift, ideally one touching this theme: " + theme + ". "
-                "Write about the shift behind it, not the news itself. Mention "
-                "the concrete fact in one line so the post is anchored in "
-                "something real. Do not invent facts, numbers or names."
+                + "\n\nPick exactly ONE headline, ideally one touching this "
+                "theme: " + theme + ". Use only that headline; never combine "
+                "stories or link unrelated news.\n"
+                "Rules for facts: state only what the headline says, in one "
+                "line at most. Add no numbers, names, causes, reactions or "
+                "market moves that are not in the headline.\n"
+                "Then spend the rest of the post on the human or social "
+                "shift the story reveals: what people are starting to do, "
+                "expect or accept differently. That is the point of the post, "
+                "not the news. Don't sound like a news summary or an analyst; "
+                "no labels like \"Shift:\" or \"Signal:\"."
             )
         else:
             parts.append(
@@ -137,7 +143,8 @@ class ContentGenerator:
         parts.append(
             "Avoid these overused moves: starting with \"Morning\", \"Evening\" "
             "or \"Cities\"; ending with \"What's changing is...\"; the words "
-            "\"quietly\", \"whisper\", \"texture\"."
+            "\"quietly\", \"quiet\", \"whisper\", \"texture\", "
+            "\"landscape\", \"systemic\"."
         )
 
         parts.append(
