@@ -40,6 +40,9 @@ logging.basicConfig(
     ]
 )
 
+# httpx logs full request URLs, which include the Telegram bot token
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 logger = logging.getLogger(__name__)
 
 # Import scheduler

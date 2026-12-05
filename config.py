@@ -28,6 +28,8 @@ UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "")
 # Free AI Services
 USE_GROQ = os.getenv("USE_GROQ", "false").lower() == "true"
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+# llama-3.3-70b-versatile was retired by Groq on 2026-08-16
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
