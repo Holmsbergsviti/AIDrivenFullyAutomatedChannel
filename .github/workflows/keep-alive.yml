@@ -1,0 +1,27 @@
+# Render's free web services spin down after ~15 minutes with no HTTP
+# traffic, which stops the in-process scheduler in main.py. This workflow
+# pings the service so it stays awake and the 10:00/20:00 UTC posts go out.
+# If a ping is skipped and the service does fall asleep, the next ping wakes
+# it and the scheduler posts the slot it missed.
+name: Keep Render awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the bot's health endpoint
+        env:
+          URL: ${{ vars.BOT_URL || 'https://aidrivenfullyautomatedchannel-lr9l.onrender.com/' }}
+        run: |
+          # A cold start can take up to a minute, so retry a few times.
+          for i in 1 2 3 4; do
+            if curl -fsS -m 90 "$URL"; then echo; exit 0; fi
+            sleep 15
+          done
+          echo "::warning::Bot did not answer at $URL"
